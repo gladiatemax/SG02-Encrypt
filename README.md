@@ -38,13 +38,15 @@ Il programma rifiuta stdin e stdout collegati a un terminale, un plaintext vuoto
 sg02-encrypt < in > out.tmp && mv out.tmp out || rm -f out.tmp
 ```
 
+**Memoria esaurita.** Se la memoria finisce durante la lettura di stdin, il programma esce con 4. Se finisce durante la cifratura, il processo viene terminato da un abort (codice 134), oppure dal sistema con SIGKILL (codice 137): in Rust un'allocazione fallita non si può intercettare. In entrambi i casi stdout resta vuoto, perché il crittogramma viene scritto solo alla fine, e il codice d'uscita non è 0: lo schema qui sopra lo gestisce senza modifiche.
+
 ### Autoverifica
 
 Prima di emettere un solo byte, il programma rilegge il crittogramma serializzato e controlla tre cose: label e key id coincidono con quelli richiesti, e la prova di validità (e, f) supera `verify_ciphertext`, la stessa verifica eseguita da chi decifra. Un crittogramma che esce con codice 0 è quindi ben formato rispetto alla chiave pubblica.
 
 ### Limiti
 
-- **Tutto in memoria.** thetacrypt cifra il plaintext con un'unica operazione ChaCha20-Poly1305, quindi l'intero blocco e il crittogramma risiedono in RAM, circa due volte la dimensione del blocco. Il formato non prevede cifratura a stream; cambiarlo renderebbe i crittogrammi incompatibili con la decifratura esistente.
+- **Tutto in memoria.** thetacrypt cifra il plaintext con un'unica operazione ChaCha20-Poly1305 e lo serializza in più copie, quindi il picco di memoria è di **circa tre volte** la dimensione del blocco (misurato: 635 MiB per un blocco da 200 MiB). Il programma libera il plaintext subito dopo la cifratura, prima della serializzazione. Il formato non prevede cifratura a stream; cambiarlo renderebbe i crittogrammi incompatibili con la decifratura esistente.
 - La lettura di stdin non ha un limite di dimensione: lo stabilisce il chiamante.
 
 ## Compilazione
