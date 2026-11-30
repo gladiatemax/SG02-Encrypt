@@ -1,0 +1,6 @@
+# Il rapporto di future incompatibilita' riguarda `legacy_derive_helpers` in
+# theta_schemes (groups/group.rs): un costrutto che una versione futura di
+# Rust rifiutera'. La toolchain e' fissata alla 1.88 in rust-toolchain.toml;
+# il problema e' noto e documentato nel README, la nota a ogni build no.
+[future-incompat-report]
+frequency = "never"
