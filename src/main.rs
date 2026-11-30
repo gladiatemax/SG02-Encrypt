@@ -22,6 +22,11 @@
 //! Se il codice d'uscita non e' 0, il contenuto di stdout NON e' un
 //! crittogramma e va scartato (il parser ASN.1 di thetacrypt, in caso di
 //! errore, stampa diagnostica su stdout).
+//!
+//! Memoria esaurita: un'allocazione fallita termina il processo con un
+//! abort (codice 134) o, se interviene il sistema, con SIGKILL (137), e non
+//! si puo' intercettare. Il crittogramma viene scritto solo alla fine,
+//! quindi in quei casi stdout resta vuoto.
 
 use std::env;
 use std::ffi::OsString;
@@ -144,13 +149,21 @@ fn run() -> Result<(), Error> {
     }
 
     let plaintext = read_plaintext()?;
+    let plaintext_len = plaintext.len();
 
     // Cifratura. ThresholdCipherParams::new() usa OsRng (getrandom(2) su
     // FreeBSD) per r, s e la chiave simmetrica.
+    //
+    // Memoria: drop(plaintext) sposta il plaintext dentro la closure (label
+    // e chiave restano prese in prestito) e lo libera subito dopo la
+    // cifratura, prima della serializzazione, che da sola tiene in memoria
+    // tre copie del crittogramma (struttura, DER interno, DER esterno). Il
+    // picco scende da circa 4 a circa 3 volte la dimensione del plaintext.
     let ct_bytes = guarded("la cifratura", || -> Result<Vec<u8>, String> {
         let mut params = ThresholdCipherParams::new();
         let ct = ThresholdCipher::encrypt(&plaintext, &label, &pk, &mut params)
             .map_err(|e| format!("cifratura fallita: {e}"))?;
+        drop(plaintext);
         ct.to_bytes().map_err(|e| format!("serializzazione fallita: {e}"))
     })
     .map_err(Error::Internal)?
@@ -158,8 +171,8 @@ fn run() -> Result<(), Error> {
 
     // Autoverifica prima di emettere qualsiasi byte: il crittogramma
     // deve rileggersi e la prova di validita' (e, f) deve passare la
-    // stessa verifica che fanno i nodi. Costa due esponenziazioni
-    // multiple, trascurabili rispetto al resto della pipeline.
+    // stessa verifica che fanno i nodi. Costa quattro moltiplicazioni
+    // scalari e un hash, trascurabili rispetto al resto della pipeline.
     guarded("l'autoverifica", || -> Result<(), String> {
         let parsed = Ciphertext::from_bytes(&ct_bytes).map_err(|e| format!("crittogramma non rileggibile: {e}"))?;
         if parsed.get_label() != label.as_slice() {
@@ -187,7 +200,7 @@ fn run() -> Result<(), Error> {
         pk.get_key_id(),
         pk_path.display(),
         label.len(),
-        plaintext.len(),
+        plaintext_len,
         ct_bytes.len()
     );
     Ok(())
