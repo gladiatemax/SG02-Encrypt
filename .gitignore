@@ -1,0 +1,6 @@
+/target/
+
+# Materiale di chiave e output di prova
+*.pub
+*.keystore
+*.enc
